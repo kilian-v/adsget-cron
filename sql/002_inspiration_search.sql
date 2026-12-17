@@ -5,6 +5,15 @@
 -- ever read the table back. These functions make it readable, with
 -- relevance filtering, per-source weighting and randomized ordering inside
 -- the relevant pool so repeated calls for the same keyword differ.
+--
+-- Security (Supabase Security Advisor, matches adscraft migration
+-- 20261217180000_security_advisor_fixes.sql, so re-running this file does not
+-- undo it): every function has a fixed search_path, and the two search
+-- functions are executable by service_role only (PUBLIC included in the revoke).
+-- search_path includes `extensions` so pg_trgm keeps working whether it lives
+-- in public (today) or is moved to the extensions schema.
+
+set search_path = public, extensions;
 
 create extension if not exists pg_trgm;
 
@@ -22,6 +31,7 @@ create or replace function public.inspiration_source_weight(p_source text)
 returns real
 language sql
 immutable
+set search_path = public
 as $$
   select case p_source
     when 'adsoftheworld' then 1.8::real
@@ -36,6 +46,7 @@ create or replace function public.inspiration_tokens(p_query text)
 returns text[]
 language sql
 immutable
+set search_path = public
 as $$
   select coalesce(array_agg(t), '{}'::text[])
   from unnest(
@@ -63,7 +74,7 @@ returns table (image_url text, source text, score real)
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
   with norm as (
     select regexp_replace(lower(coalesce(p_query, '')), '[^a-z0-9]+', ' ', 'g') as text,
@@ -122,7 +133,7 @@ as $$
   limit p_limit;
 $$;
 
-revoke all on function public.search_inspirations(text, int, text[], real) from anon, authenticated;
-revoke all on function public.random_inspirations(int, text[], text[]) from anon, authenticated;
+revoke all on function public.search_inspirations(text, int, text[], real) from public, anon, authenticated;
+revoke all on function public.random_inspirations(int, text[], text[]) from public, anon, authenticated;
 grant execute on function public.search_inspirations(text, int, text[], real) to service_role;
 grant execute on function public.random_inspirations(int, text[], text[]) to service_role;
